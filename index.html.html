@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="ms"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ladang Agroteknologi – Topik 6</title>
+<style>
+:root{--cream:#fbf4e1;--dark:rgba(27,38,30,.88);--leaf:#4c9a4a;--sun:#f2c14e;--soil:#6b4a2f;--fs:16px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;font:var(--fs)/1.45 "Trebuchet MS",Verdana,sans-serif;background:#8fd0f2;color:var(--cream)}
+canvas{display:block;width:100%;height:100%}
+.p{position:absolute;background:var(--dark);border-radius:14px;padding:8px 12px}
+button{font:inherit;font-weight:700;color:#1b261e;background:var(--sun);border:0;border-radius:10px;padding:9px 14px;cursor:pointer;margin:3px}
+button:hover{filter:brightness(1.08)}button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button.alt{background:var(--cream)}button:disabled{opacity:.45;cursor:default}
+#hud{top:8px;left:8px;display:flex;flex-wrap:wrap;gap:4px 14px;max-width:calc(100% - 210px);font-weight:700}
+#hud span small{font-weight:400;opacity:.8}
+#quest{top:8px;right:8px;width:192px;font-size:.82em}
+#quest b{color:var(--sun)}
+#acts{bottom:14px;left:50%;transform:translateX(-50%);display:none;text-align:center}
+#sys{bottom:14px;right:10px;display:none}
+#pad{bottom:14px;left:10px;display:none;grid-template-columns:repeat(3,46px);gap:4px}
+#pad button{margin:0;width:46px;height:46px;padding:0;font-size:1.2em;touch-action:none}
+#toast{top:64px;left:50%;transform:translateX(-50%);display:none;max-width:90%;text-align:center;font-weight:700}
+#ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(15,25,18,.45)}
+#card{max-width:480px;width:100%;max-height:96%;overflow:auto;background:#22301f;border:2px solid var(--leaf);border-radius:18px;padding:18px 20px;text-align:left}
+#card h1{margin:0 0 4px;font-size:1.9em;color:var(--sun);letter-spacing:.5px}
+#card h2{margin:0 0 6px;font-size:1.25em;color:var(--sun)}
+#card p{margin:6px 0}.btns{margin-top:10px;display:flex;flex-wrap:wrap}
+.ok{color:#9be58f}.bad{color:#ffb38a}
+input{font:inherit;padding:8px;border-radius:8px;border:2px solid var(--leaf);width:100%;margin:6px 0}
+.sel{outline:3px solid #fff}
+@media(max-width:560px){#quest{width:150px}#hud{max-width:calc(100% - 165px)}}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="hud" class="p" style="display:none"></div>
+<div id="quest" class="p" style="display:none"></div>
+<div id="toast" class="p"></div>
+<div id="acts" class="p"></div>
+<div id="pad"><i></i><button data-k="u" aria-label="Atas">▲</button><i></i><button data-k="l" aria-label="Kiri">◀</button><button data-k="d" aria-label="Bawah">▼</button><button data-k="r" aria-label="Kanan">▶</button></div>
+<div id="sys" class="p"><button id="bSave" class="alt">SAVE</button><button id="bSet" class="alt">SETTINGS</button><button id="bDay">TIDUR ▶ DAY</button></div>
+<div id="ov"><div id="card"></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+"use strict";
+/* ==========================================================
+   LADANG AGROTEKNOLOGI – PHASE 1
+   Bahagian: CONTENT · STATE · SAVE · AUDIO · UI · FARMING ·
+             WEATHER · MISSION · SCENE3D · LOOP
+   Semua fakta pendidikan ada dalam CONTENT supaya mudah diubah.
+   ========================================================== */
+
+/* ---------- CONTENT: dari PDF Topik 6 (ayat dipendekkan, maksud kekal) ---------- */
+const CONTENT = {
+  weather: {
+    cerah:   {n:'Cerah',   i:'☀️', light:90, temp:34, loss:40,
+      tip:'Suhu meningkat, kadar transpirasi akan meningkat. Air tanah cepat berkurang.'},
+    hujan:   {n:'Hujan',   i:'🌧️', light:30, temp:26, loss:-30,
+      tip:'Air cukup membuat sel segah dan daun berkembang sempurna untuk menerima cahaya.'},
+    berangin:{n:'Berangin',i:'💨', light:80, temp:30, loss:35,
+      tip:'Angin bertiup, kadar transpirasi bertambah.'},
+    mendung: {n:'Mendung', i:'☁️', light:45, temp:28, loss:20,
+      tip:'Cahaya kurang diterima daun, jadi fotosintesis kurang aktif.'}
+  },
+  diag: {
+    intro: 'Daun tanaman anda mula layu. Periksa bar HUD (air, cahaya, suhu) dan putuskan: apakah puncanya?',
+    options: [
+      {t:'Kekurangan nitrogen', ok:false,
+       why:'Kekurangan nitrogen menyebabkan daun pucat, kuning, layu dan mati, dengan pertumbuhan terbantut. Tetapi tanaman anda baru ditanam dan paras air tanahnya sudah rendah. Semak HUD semula.'},
+      {t:'Kekurangan air', ok:true,
+       why:'Air kurang, liang stoma daun akan tertutup dan gas CO₂ tidak boleh memasuki daun. Kekurangan air dan CO₂ menyebabkan kadar fotosintesis rendah. Air juga pelarut utama nutrien dan diangkut dari akar melalui xilem.'},
+      {t:'Kekurangan kalium', ok:false,
+       why:'Kekurangan kalium menyebabkan daun kuning, layu dan mati, sintesis protein terjejas dan pertumbuhan terbantut. Tetapi paras air tanah anda sangat rendah, itulah petunjuknya.'},
+      {t:'Masalah cahaya', ok:false,
+       why:'Cahaya diperlukan untuk fotosintesis, tetapi cahaya hari ini mencukupi. Bar air yang rendah ialah tanda masalah sebenar.'}
+    ]
+  }
+};
+
+/* ---------- STATE ---------- */
+const fresh = () => ({name:'Petani', gender:'m', day:1, xp:0, coins:0, water:0, stage:0,
+  planted:false, wilted:false, diagDone:false, q1:false, weather:'cerah', seen:{}, harvests:0});
+let S = fresh();
+let booted = false;   // true selepas semua modul siap dimuat
+const OPT = {sound:true, fs:16};
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const $ = id => document.getElementById(id);
+
+/* ---------- SAVE: localStorage dengan sandaran memori ---------- */
+const Save = {
+  key:'topik6_ladang_v1', mem:null,
+  write(){ const d = JSON.stringify({S, OPT}); this.mem = d;
+    try{ localStorage.setItem(this.key, d); return true; }catch(e){ return false; } },
+  read(){ try{ return localStorage.getItem(this.key) || this.mem; }catch(e){ return this.mem; } },
+  load(){ const d = this.read(); if(!d) return false;
+    try{ const o = JSON.parse(d); S = Object.assign(fresh(), o.S); Object.assign(OPT, o.OPT); applyOpt(); return true; }
+    catch(e){ return false; } }
+};
+
+/* ---------- AUDIO: bunyi dijana kod (tiada fail luar) ---------- */
+const Snd = { ctx:null,
+  beep(f,d,type){ if(!OPT.sound) return;
+    try{ this.ctx = this.ctx || new (window.AudioContext||window.webkitAudioContext)();
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = type||'sine'; o.frequency.value = f; g.gain.value = .07;
+      g.gain.exponentialRampToValueAtTime(.001, this.ctx.currentTime + d);
+      o.connect(g); g.connect(this.ctx.destination); o.start(); o.stop(this.ctx.currentTime + d);
+    }catch(e){} },
+  click(){ this.beep(520,.08); }, good(){ this.beep(660,.12); setTimeout(()=>this.beep(880,.18),110); },
+  bad(){ this.beep(200,.25,'triangle'); }, up(){ [523,659,784,1047].forEach((f,i)=>setTimeout(()=>this.beep(f,.2),i*110)); }
+};
+function applyOpt(){ document.documentElement.style.setProperty('--fs', OPT.fs + 'px'); }
+
+/* ---------- UI ---------- */
+let toastT;
+function toast(m){ const t=$('toast'); t.textContent=m; t.style.display='block';
+  clearTimeout(toastT); toastT=setTimeout(()=>t.style.display='none',3800); }
+function card(html, btns){            // btns: [[label, fn, cssClass]]
+  const c=$('card'); c.innerHTML=html; const row=document.createElement('div'); row.className='btns';
+  (btns||[]).forEach(([l,fn,cls])=>{ const b=document.createElement('button'); b.textContent=l;
+    if(cls) b.className=cls; b.onclick=()=>{Snd.click(); fn();}; row.appendChild(b); });
+  c.appendChild(row); $('ov').style.display='flex'; const f=row.querySelector('button'); if(f) f.focus(); }
+function closeCard(){ $('ov').style.display='none'; }
+function addXP(n){ const old=level(); S.xp+=n; toast('+'+n+' XP');
+  if(level()>old){ Snd.up(); setTimeout(()=>toast('LEVEL UP! Level '+level()),900); } updateHUD(); }
+const level = () => Math.floor(S.xp/200)+1;
+
+function updateHUD(){
+  const W=CONTENT.weather[S.weather];
+  const hp = !S.planted ? '–' : (S.wilted ? '40%' : '100%');
+  $('hud').innerHTML =
+    `<span>📅 DAY ${S.day}</span><span>${W.i} ${W.n}</span><span>🌡️ ${W.temp}°C</span><span>☀️ ${W.light}%</span>`+
+    `<span>💧 ${S.planted?S.water+'%':'–'}</span><span>🌱 ${hp}</span>`+
+    `<span>⭐ XP ${S.xp} <small>LV ${level()}</small></span><span>💰 ${S.coins}</span>`;
+  let q;
+  if(S.q1) q='✔ <b>QUEST 1</b> selesai. Bebas bercucuk tanam, atau tunggu Phase 2.';
+  else if(!S.planted) q='<b>QUEST 1 – First Harvest</b><br>Pergi ke petak tanah dan TANAM benih.';
+  else if(S.stage>=3) q='<b>QUEST 1</b><br>Tanaman sudah masak. TUAI hasil!';
+  else if(S.wilted) q='<b>QUEST 1</b><br>Tanaman layu. SIRAM tanah.';
+  else q='<b>QUEST 1</b><br>Jaga air tanaman. Tekan TIDUR untuk hari seterusnya. Peringkat: '+S.stage+'/3';
+  $('quest').innerHTML=q; refreshActs(true);
+}
+
+/* ---------- WEATHER ---------- */
+function setWeather(w){ S.weather=w; const W=CONTENT.weather[w];
+  if(!S.seen[w]){ S.seen[w]=1; toast(W.i+' '+W.n+': '+W.tip); }
+  Scene.applyWeather(w); }
+
+/* ---------- FARMING + MISSION ---------- */
+function plant(){ S.planted=true; S.stage=0; S.water=60; S.wilted=false; Snd.good(); addXP(20);
+  toast('Benih ditanam. Air tanah 60%.'); Scene.plantLook(); }
+function water(){ S.water=clamp(S.water+40,0,100); Snd.good();
+  if(S.water>=30) S.wilted=false; toast('💧 Air tanah '+S.water+'%'); Scene.plantLook(); updateHUD(); }
+function inspect(){ const W=CONTENT.weather[S.weather];
+  card(`<h2>PERIKSA TANAMAN</h2><p>💧 Air tanah: <b>${S.water}%</b> ${S.water<30?'(rendah)':''}</p>
+  <p>☀️ Cahaya: <b>${W.light}%</b></p><p>🌡️ Suhu: <b>${W.temp}°C</b></p>
+  <p>🌱 Peringkat: <b>${S.stage}/3</b>${S.wilted?' – daun layu':''}</p>`, [['TUTUP',closeCard]]); }
+function harvest(){ S.planted=false; S.stage=0; S.harvests++; S.coins+=50; Snd.good(); Scene.plantLook();
+  addXP(100);
+  if(!S.q1){ S.q1=true; Snd.up();
+    card(`<h1>MISSION COMPLETE</h1><h2>QUEST 1 – First Harvest</h2>
+    <p>Anda berjaya menuai hasil pertama! 🌾</p>
+    <p>Anda belajar: <b>air</b> menjadi pelarut nutrien dan diangkut melalui xilem, kekurangan air menutup <b>stoma</b>, dan cuaca (suhu, angin) mengubah kadar <b>transpirasi</b>.</p>
+    <p class="ok">+250 XP · +50 coins</p>`, [['CONTINUE',()=>{closeCard();addXP(250);Save.write();}]]); }
+  else { toast('+50 coins'); updateHUD(); }
+  Save.write(); }
+
+function diagnose(){
+  card(`<h2>DIAGNOS TANAMAN</h2><p>${CONTENT.diag.intro}</p>
+  <p>💧 Air ${S.water}% · ☀️ Cahaya ${CONTENT.weather[S.weather].light}% · 🌡️ ${CONTENT.weather[S.weather].temp}°C</p>`,
+  CONTENT.diag.options.map(o => [o.t, () => {
+    if(o.ok){ Snd.good(); S.diagDone=true; addXP(100);
+      card(`<h2 class="ok">BETUL! 🌱</h2><p>${o.why}</p><p class="ok">+100 XP</p>`,[['CONTINUE',()=>{closeCard();toast('Sekarang SIRAM tanaman.');}]]); }
+    else { Snd.bad();
+      card(`<h2 class="bad">Belum tepat</h2><p>${o.why}</p><p>Tiada penalti. Cuba lagi!</p>`,[['CUBA LAGI',diagnose]]); }
+  }]));
+}
+
+function endDay(){
+  S.day++; const w = S.day===2 ? 'cerah' : ['cerah','hujan','berangin','mendung'][Math.floor(Math.random()*4)];
+  setWeather(w); const W=CONTENT.weather[w];
+  if(S.planted){
+    S.water = clamp(S.water - W.loss, 0, 100);
+    if(S.water<30){ S.wilted=true; if(!S.diagDone) setTimeout(diagnose,700); else toast('Tanaman layu. Siram segera!'); }
+    else { S.wilted=false; if(S.stage<3){ S.stage++; toast('Tanaman membesar (peringkat '+S.stage+'/3)'); } }
+  }
+  Scene.plantLook(); updateHUD(); Save.write(); }
+
+let actSig='';
+function refreshActs(force){
+  const near = Scene.nearPlot() && $('ov').style.display==='none'; const a=$('acts');
+  const sig = near+'|'+S.planted+'|'+S.stage+'|'+S.wilted;
+  if(!near){ a.style.display='none'; actSig=''; return; }
+  if(sig===actSig && !force) return; actSig=sig; a.innerHTML=''; a.style.display='block';
+  const add=(l,fn)=>{const b=document.createElement('button');b.textContent=l;b.onclick=()=>{Snd.click();fn();};a.appendChild(b);};
+  if(!S.planted) add('🌱 TANAM',plant);
+  else { if(S.stage>=3) add('🧺 TUAI',harvest); else add('💧 SIRAM',water); add('🔍 PERIKSA',inspect); }
+}
+
+/* ---------- MENUS ---------- */
+function titleScreen(){
+  $('hud').style.display=$('quest').style.display=$('sys').style.display=$('pad').style.display='none';
+  const has = !!Save.read();
+  card(`<h1>LADANG AGRO</h1><h2>Topik 6 – Faktor yang Mempengaruhi Pertumbuhan dan Pengeluaran Hasil Tanaman</h2>
+  <p>Urus ladang anda. Untuk berjaya, anda kena faham ilmu agroteknologi.</p>`,
+  [['START GAME / NEW GAME',charSelect],['CONTINUE',()=>{ if(Save.load()) startGame(); else toast('Tiada simpanan'); }, has?'':'alt'],['SETTINGS',()=>settings(titleScreen),'alt']]);
+}
+function charSelect(){
+  let g='m';
+  card(`<h2>Pilih watak anda</h2><input id="nm" maxlength="14" placeholder="Nama petani" aria-label="Nama petani">`,
+  [['👨 Lelaki',()=>{},'alt'],['👩 Perempuan',()=>{},'alt']]);
+  const bs=$('card').querySelectorAll('button'); bs[0].classList.add('sel');
+  bs[0].onclick=()=>{g='m';bs[0].classList.add('sel');bs[1].classList.remove('sel');Snd.click();};
+  bs[1].onclick=()=>{g='f';bs[1].classList.add('sel');bs[0].classList.remove('sel');Snd.click();};
+  const go=document.createElement('button'); go.textContent='MULAKAN'; go.onclick=()=>{
+    S=fresh(); S.gender=g; S.name=($('nm').value.trim()||'Petani'); startGame(true); };
+  $('card').querySelector('.btns').appendChild(go); $('nm').focus();
+}
+function settings(back){
+  card(`<h2>SETTINGS</h2><p>Sound: <b>${OPT.sound?'ON':'OFF'}</b> · Saiz teks: <b>${OPT.fs}px</b></p>`,
+  [['SOUND ON/OFF',()=>{OPT.sound=!OPT.sound;settings(back);}],
+   ['TEKS BESAR/KECIL',()=>{OPT.fs=OPT.fs>=22?16:OPT.fs+3;applyOpt();settings(back);}],
+   ['RESET PROGRESS',()=>{ try{localStorage.removeItem(Save.key);}catch(e){} Save.mem=null; S=fresh(); toast('Progress dipadam'); settings(back);},'alt'],
+   ['BACK',back,'alt']]);
+}
+function startGame(isNew){
+  closeCard(); $('hud').style.display='flex'; $('quest').style.display='block';
+  $('sys').style.display='block'; $('pad').style.display='grid';
+  Scene.setPlayer(S.gender); Scene.plantLook(); Scene.applyWeather(S.weather); updateHUD();
+  if(isNew){ card(`<h2>Selamat datang, ${S.name.replace(/</g,'')}!</h2>
+    <p>Gerakkan watak dengan <b>WASD / anak panah</b> atau butang di skrin. Dekati petak tanah coklat untuk bertindak.</p>
+    <p>Tekan <b>TIDUR</b> untuk bermula hari baharu.</p>`, [['CONTINUE',closeCard]]); }
+}
+$('bSave').onclick=()=>{ Snd.click(); toast(Save.write()?'Disimpan ✔':'Simpanan pelayar tidak tersedia (hanya sesi ini)'); };
+$('bSet').onclick=()=>settings(closeCard);
+$('bDay').onclick=()=>{ Snd.click(); if($('ov').style.display==='none') endDay(); };
+
+/* ---------- SCENE3D: dunia low-poly ---------- */
+const Scene = (() => {
+  const cv=$('c'), R=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+  R.setPixelRatio(Math.min(devicePixelRatio,1.5)); R.shadowMap.enabled=true;
+  const sc=new THREE.Scene(), cam=new THREE.PerspectiveCamera(50,1,.1,200);
+  const hemi=new THREE.HemisphereLight(0xffffff,0x6a8a4a,.75), sun=new THREE.DirectionalLight(0xfff1c8,1);
+  sun.position.set(12,20,8); sun.castShadow=true; sun.shadow.mapSize.set(1024,1024);
+  Object.assign(sun.shadow.camera,{left:-28,right:28,top:28,bottom:-28}); sc.add(hemi,sun);
+  const mat=c=>new THREE.MeshLambertMaterial({color:c});
+  const add=(geo,col,x,y,z)=>{const m=new THREE.Mesh(geo,mat(col));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;sc.add(m);return m;};
+  const BX=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
+
+  const ground=add(new THREE.PlaneGeometry(90,90),0x6fb85a,0,0,0); ground.rotation.x=-Math.PI/2; ground.castShadow=false;
+  // petak tanah (satu plot) di (8, -4)
+  const PLOT={x:8,z:-4}; add(BX(6,.4,4),0x6b4a2f,PLOT.x,.2,PLOT.z);
+  for(let i=-2;i<=2;i++) add(BX(5.4,.12,.18),0x553a24,PLOT.x,.46,PLOT.z+i*.8);   // batas
+  for(let i=0;i<=6;i++){ add(BX(.2,1,.2),0xb48a5a,PLOT.x-3.6+i*1.2,.5,PLOT.z+2.6); add(BX(.2,1,.2),0xb48a5a,PLOT.x-3.6+i*1.2,.5,PLOT.z-2.6); } // pagar
+  add(BX(.15,1.6,.15),0x8a6b43,PLOT.x-4.4,.8,PLOT.z+3.4); add(BX(1.8,.7,.12),0xd9b97a,PLOT.x-4.4,1.6,PLOT.z+3.4); // papan tanda
+  add(BX(10,.04,1.8),0xd9c9a0,-1,.03,-4); // jalan kecil
+  // rumah
+  add(BX(5,3,4),0xf0e2c0,-8,1.5,-8); const roof=add(new THREE.ConeGeometry(4.1,2,4),0x8b4a2b,-8,4,-8); roof.rotation.y=Math.PI/4;
+  add(BX(.9,1.7,.1),0x6b4a2f,-8,.85,-5.95);
+  // kolam & pokok
+  add(new THREE.CylinderGeometry(3,3,.1,14),0x4aa9d6,-12,.06,4);
+  [[-16,-4],[-18,6],[16,8],[18,-10],[-4,14],[6,16],[-14,-14],[12,-16],[20,2],[-20,-8]].forEach(([x,z])=>{
+    add(new THREE.CylinderGeometry(.25,.35,1.6,6),0x6b4a2f,x,.8,z);
+    add(new THREE.ConeGeometry(1.5,2.6,7),0x2f7d3a,x,2.6,z); add(new THREE.ConeGeometry(1.1,2,7),0x3b9446,x,3.8,z); });
+
+  // tanaman
+  const P=new THREE.Group(); P.position.set(PLOT.x,.4,PLOT.z); sc.add(P);
+  const stem=new THREE.Mesh(new THREE.CylinderGeometry(.07,.1,1,6).translate(0,.5,0),mat(0x4a7a2a)); P.add(stem);
+  const leafMat=mat(0x4fae4a), leaves=[];
+  for(let i=0;i<4;i++){ const l=new THREE.Mesh(new THREE.SphereGeometry(.4,6,4),leafMat); l.scale.set(1,.28,.6);
+    l.position.set(Math.cos(i*1.57)*.45,.5+i*.2,Math.sin(i*1.57)*.45); l.rotation.y=-i*1.57; l.castShadow=true; P.add(l); leaves.push(l); }
+  const fruit=new THREE.Group(); [[.3,1.1,.1],[-.2,1.0,.25],[.05,1.2,-.3]].forEach(p=>{
+    const f=new THREE.Mesh(new THREE.SphereGeometry(.16,6,6),mat(0xd9402f)); f.position.set(...p); fruit.add(f); }); P.add(fruit);
+
+  // pemain
+  const pl=new THREE.Group(); pl.position.set(0,0,4); sc.add(pl);
+  const body=new THREE.Mesh(new THREE.CylinderGeometry(.35,.4,.95,8),mat(0x3b6fb6)); body.position.y=.75; body.castShadow=true;
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.3,8,8),mat(0xf0c8a0)); head.position.y=1.5;
+  const hat=new THREE.Mesh(new THREE.CylinderGeometry(.55,.55,.06,10),mat(0xe8c85a)); hat.position.y=1.72;
+  const hair=new THREE.Mesh(BX(.5,.7,.2),mat(0x3a2418)); hair.position.set(0,1.3,-.28);
+  const legs=new THREE.Mesh(BX(.5,.4,.3),mat(0x4a3a2a)); legs.position.y=.2;
+  pl.add(body,head,hat,hair,legs);
+
+  // hujan
+  const N=500, pos=new Float32Array(N*3); for(let i=0;i<N;i++){pos[i*3]=(Math.random()-.5)*36;pos[i*3+1]=Math.random()*18;pos[i*3+2]=(Math.random()-.5)*36;}
+  const rg=new THREE.BufferGeometry(); rg.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  const rain=new THREE.Points(rg,new THREE.PointsMaterial({color:0xb8d4ee,size:.14})); rain.visible=false; sc.add(rain);
+
+  const SKY={cerah:[0x8fd0f2,1],hujan:[0x7b8c99,.35],berangin:[0xa7d4ea,.9],mendung:[0xaab4bd,.5]};
+  const api={
+    setPlayer(g){ body.material.color.set(g==='f'?0xd86a9a:0x3b6fb6); hair.visible=(g==='f'); },
+    applyWeather(w){ const [c,i]=SKY[w]; sc.background=new THREE.Color(c); sc.fog=new THREE.Fog(c,35,90);
+      sun.intensity=i; hemi.intensity=.45+i*.3; rain.visible=(w==='hujan'); api.w=w; },
+    plantLook(){ P.visible=S.planted; const s=[.45,.75,1.1,1.45][S.stage]||.45; P.scale.setScalar(s);
+      leafMat.color.set(S.wilted?0x9aa63a:0x4fae4a); P.rotation.x=S.wilted?.35:0; fruit.visible=S.stage>=3; },
+    nearPlot(){ return Math.hypot(pl.position.x-PLOT.x, pl.position.z-PLOT.z)<5.5; },
+    w:'cerah'
+  };
+  const K={u:0,l:0,d:0,r:0}; const KM={ArrowUp:'u',w:'u',ArrowLeft:'l',a:'l',ArrowDown:'d',s:'d',ArrowRight:'r',d:'r'};
+  addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT')return; const k=KM[e.key]; if(k){K[k]=1;e.preventDefault();} });
+  addEventListener('keyup',e=>{ const k=KM[e.key]; if(k)K[k]=0; });
+  document.querySelectorAll('#pad button').forEach(b=>{ const k=b.dataset.k;
+    b.onpointerdown=e=>{e.preventDefault();K[k]=1;}; b.onpointerup=b.onpointerleave=b.onpointercancel=()=>K[k]=0; });
+  function resize(){ const w=innerWidth,h=innerHeight; R.setSize(w,h,false); cam.aspect=w/h; cam.updateProjectionMatrix(); }
+  addEventListener('resize',resize); resize();
+
+  const clock=new THREE.Clock();
+  (function loop(){ requestAnimationFrame(loop); const dt=Math.min(clock.getDelta(),.05), t=clock.elapsedTime;
+    const playing=$('ov').style.display==='none';
+    let dx=K.r-K.l, dz=K.d-K.u;
+    if(playing && (dx||dz)){ const m=Math.hypot(dx,dz); dx/=m; dz/=m;
+      pl.position.x=clamp(pl.position.x+dx*6*dt,-34,34); pl.position.z=clamp(pl.position.z+dz*6*dt,-34,34);
+      pl.rotation.y=Math.atan2(dx,dz); pl.position.y=Math.abs(Math.sin(t*10))*.06; }
+    cam.position.lerp(new THREE.Vector3(pl.position.x,9,pl.position.z+11),.08); cam.lookAt(pl.position.x,1,pl.position.z);
+    if(rain.visible){ const a=rg.attributes.position; for(let i=0;i<N;i++){ let y=a.getY(i)-16*dt; if(y<0)y=18; a.setY(i,y);} a.needsUpdate=true;
+      rain.position.set(pl.position.x,0,pl.position.z); }
+    if(api.w==='berangin'){ P.rotation.z=Math.sin(t*4)*.12; } else P.rotation.z=0;
+    if(booted) refreshActs(); R.render(sc,cam); })();
+  return api;
+})();
+
+titleScreen(); booted = true;
+</script>
+</body></html>
